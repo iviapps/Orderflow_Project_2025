@@ -121,7 +121,7 @@ public class OrderServiceTests
 
         var result = await _sut.GetUserOrdersAsync(userId);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Count(), Is.EqualTo(1));
         Assert.That(result.Data!.First().TotalAmount, Is.EqualTo(100m));
     }
@@ -131,7 +131,7 @@ public class OrderServiceTests
     {
         var result = await _sut.GetUserOrdersAsync("nonexistent-user");
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data, Is.Empty);
     }
 
@@ -147,7 +147,7 @@ public class OrderServiceTests
 
         var result = await _sut.GetByIdAsync(order.Id, userId);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.TotalAmount, Is.EqualTo(50m));
     }
 
@@ -156,7 +156,7 @@ public class OrderServiceTests
     {
         var result = await _sut.GetByIdAsync(999, "user-1");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("not found"));
     }
 
@@ -169,7 +169,7 @@ public class OrderServiceTests
 
         var result = await _sut.GetByIdAsync(order.Id, "other-user");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Access denied"));
     }
 
@@ -185,7 +185,7 @@ public class OrderServiceTests
 
         var result = await _sut.CreateAsync("user-1", request);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(_db.Orders.Count(), Is.EqualTo(1));
         Assert.That(result.Data!.TotalAmount, Is.EqualTo(999m));
     }
@@ -212,7 +212,7 @@ public class OrderServiceTests
 
         var result = await _sut.CreateAsync("user-1", request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("at least one item"));
     }
 
@@ -226,7 +226,7 @@ public class OrderServiceTests
 
         var result = await _sut.CreateAsync("user-1", request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("not found"));
     }
 
@@ -260,7 +260,7 @@ public class OrderServiceTests
 
         var result = await _sut.CreateAsync("user-1", request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("not available"));
     }
 
@@ -299,7 +299,7 @@ public class OrderServiceTests
 
         var result = await _sut.CreateAsync("user-1", request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Insufficient stock"));
     }
 
@@ -325,7 +325,7 @@ public class OrderServiceTests
 
         var result = await _sut.CancelAsync(order.Id, "user-1");
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(_db.Orders.Find(order.Id)!.Status, Is.EqualTo(OrderStatus.Cancelled));
     }
 
@@ -359,7 +359,7 @@ public class OrderServiceTests
     {
         var result = await _sut.CancelAsync(999, "user-1");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("not found"));
     }
 
@@ -372,7 +372,7 @@ public class OrderServiceTests
 
         var result = await _sut.CancelAsync(order.Id, "other-user");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Access denied"));
     }
 
@@ -389,7 +389,7 @@ public class OrderServiceTests
 
         var result = await _sut.CancelAsync(order.Id, "user-1");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("cannot be cancelled"));
     }
 
@@ -410,7 +410,7 @@ public class OrderServiceTests
 
         var result = await _sut.UpdateStatusAsync(order.Id, to);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(_db.Orders.Find(order.Id)!.Status, Is.EqualTo(to));
     }
 
@@ -426,7 +426,7 @@ public class OrderServiceTests
 
         var result = await _sut.UpdateStatusAsync(order.Id, to);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Cannot transition"));
     }
 
@@ -435,7 +435,7 @@ public class OrderServiceTests
     {
         var result = await _sut.UpdateStatusAsync(999, OrderStatus.Confirmed);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     // ─── GetAllAsync (admin) ─────────────────────────────────
@@ -449,9 +449,9 @@ public class OrderServiceTests
 
         var result = await _sut.GetAllAsync(page: 1, pageSize: 3);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Data!.Items.Count, Is.EqualTo(3));
-        Assert.That(result.Data!.TotalCount, Is.EqualTo(5));
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.Data.Count(), Is.EqualTo(3));
+        Assert.That(result.Data!.Pagination.TotalCount, Is.EqualTo(5));
     }
 
     [Test]
@@ -465,8 +465,8 @@ public class OrderServiceTests
 
         var result = await _sut.GetAllAsync(status: OrderStatus.Delivered);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Data!.Items.Count, Is.EqualTo(2));
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.Data.Count(), Is.EqualTo(2));
     }
 
     [Test]
@@ -480,8 +480,8 @@ public class OrderServiceTests
 
         var result = await _sut.GetAllAsync(userId: "user-A");
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Data!.Items.Count, Is.EqualTo(2));
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.Data.Count(), Is.EqualTo(2));
     }
 
     // ─── GetByIdForAdminAsync ────────────────────────────────
@@ -495,7 +495,7 @@ public class OrderServiceTests
 
         var result = await _sut.GetByIdForAdminAsync(order.Id);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.TotalAmount, Is.EqualTo(77m));
     }
 
@@ -504,6 +504,6 @@ public class OrderServiceTests
     {
         var result = await _sut.GetByIdForAdminAsync(999);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 }

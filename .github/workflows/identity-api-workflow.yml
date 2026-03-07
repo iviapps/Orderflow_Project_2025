@@ -1,4 +1,4 @@
-name: Identity API - Docker Build & Push
+name: Identity API - Build, Test & Push
 
 on:
   push:
@@ -10,13 +10,15 @@ on:
       - 'Orderflow.ServiceDefaults/**'
       - 'Orderflow.Shared/**'
       - 'Directory.Packages.props'
-      - '.github/workflows/identity-api-docker.yml'
+      - '.github/workflows/identity-api-workflow.yml'
   pull_request:
     branches:
       - main
       - develop
     paths:
       - 'Orderflow.Identity/**'
+      - 'Orderflow.ServiceDefaults/**'
+      - 'Orderflow.Shared/**'
   workflow_dispatch:
 
 env:
@@ -38,14 +40,21 @@ jobs:
           dotnet-version: '10.0.x'
           dotnet-quality: 'preview'
 
-      - name: Restore dependencies
-        run: dotnet restore Orderflow.Identity/Orderflow.Identity.csproj
+      - name: Restore solution
+        run: dotnet restore ProyectoOrderflow.sln
 
       - name: Build
         run: dotnet build Orderflow.Identity/Orderflow.Identity.csproj --no-restore -c Release
 
       - name: Run Tests
-        run: dotnet test Orderflow.Api.Identity.Test/Orderflow.Api.Identity.Test.csproj --verbosity normal -c Release
+        run: dotnet test Orderflow.Api.Identity.Test/Orderflow.Api.Identity.Test.csproj --no-restore --verbosity normal -c Release --collect:"XPlat Code Coverage"
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: identity-coverage
+          path: '**/coverage.cobertura.xml'
 
 
   docker-build-push:

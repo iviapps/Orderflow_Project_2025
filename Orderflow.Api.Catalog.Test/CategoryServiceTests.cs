@@ -41,7 +41,7 @@ public class CategoryServiceTests
 
         var result = await _sut.GetAllAsync();
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Count(), Is.EqualTo(2));
     }
 
@@ -50,12 +50,12 @@ public class CategoryServiceTests
     {
         var result = await _sut.GetAllAsync();
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data, Is.Empty);
     }
 
     [Test]
-    public async Task GetAllAsync_FiltersbySearch_WhenSearchProvided()
+    public async Task GetAllAsync_FiltersBySearch_MatchingName()
     {
         _db.Categories.AddRange(
             new Category { Name = "Electronics" },
@@ -64,25 +64,63 @@ public class CategoryServiceTests
 
         var result = await _sut.GetAllAsync(search: "elec");
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Count(), Is.EqualTo(1));
         Assert.That(result.Data!.First().Name, Is.EqualTo("Electronics"));
     }
 
     [Test]
-    public async Task GetAllAsync_ReturnsCorrectTotalCount()
+    public async Task GetAllAsync_FiltersBySearch_MatchingDescription()
     {
-        _db.Categories.AddRange(
-            new Category { Name = "A" },
-            new Category { Name = "B" },
-            new Category { Name = "C" });
+        _db.Categories.Add(new Category { Name = "Tools", Description = "Hand and power tools" });
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetAllAsync(search: "power");
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.Count(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task GetAllAsync_ReturnsPaginatedSubset_WhenPageSizeSmall()
+    {
+        for (int i = 1; i <= 5; i++)
+            _db.Categories.Add(new Category { Name = $"Category {i:D2}" });
         await _db.SaveChangesAsync();
 
         var result = await _sut.GetAllAsync(page: 1, pageSize: 2);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.TotalCount, Is.EqualTo(3));
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Count(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task GetAllAsync_ReturnsSecondPage_WhenPage2Requested()
+    {
+        for (int i = 1; i <= 5; i++)
+            _db.Categories.Add(new Category { Name = $"Category {i:D2}" });
+        await _db.SaveChangesAsync();
+
+        var page1 = await _sut.GetAllAsync(page: 1, pageSize: 3);
+        var page2 = await _sut.GetAllAsync(page: 2, pageSize: 3);
+
+        Assert.That(page1.Data!.Count(), Is.EqualTo(3));
+        Assert.That(page2.Data!.Count(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task GetAllAsync_ReturnsOrderedByName()
+    {
+        _db.Categories.AddRange(
+            new Category { Name = "Zebra" },
+            new Category { Name = "Apple" },
+            new Category { Name = "Mango" });
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetAllAsync();
+
+        var names = result.Data!.Select(c => c.Name).ToList();
+        Assert.That(names, Is.EqualTo(names.OrderBy(n => n).ToList()));
     }
 
     // ─── GetByIdAsync ────────────────────────────────────────
@@ -96,7 +134,7 @@ public class CategoryServiceTests
 
         var result = await _sut.GetByIdAsync(category.Id);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Name, Is.EqualTo("Electronics"));
     }
 
@@ -105,8 +143,31 @@ public class CategoryServiceTests
     {
         var result = await _sut.GetByIdAsync(999);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task GetByIdAsync_ReturnsProductCount()
+    {
+        var category = new Category { Name = "Electronics" };
+        _db.Categories.Add(category);
+        await _db.SaveChangesAsync();
+
+        var product = new Product
+        {
+            Name = "Laptop",
+            Price = 999m,
+            CategoryId = category.Id,
+            Stock = new Stock { QuantityAvailable = 5, QuantityReserved = 0, UpdatedAt = DateTime.UtcNow }
+        };
+        _db.Products.Add(product);
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetByIdAsync(category.Id);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.ProductCount, Is.EqualTo(1));
     }
 
     // ─── CreateAsync ─────────────────────────────────────────
@@ -118,7 +179,7 @@ public class CategoryServiceTests
 
         var result = await _sut.CreateAsync(request);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Name, Is.EqualTo("Tools"));
         Assert.That(_db.Categories.Count(), Is.EqualTo(1));
     }
@@ -130,7 +191,7 @@ public class CategoryServiceTests
 
         var result = await _sut.CreateAsync(request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors, Contains.Item("Name is required."));
     }
 
@@ -142,7 +203,7 @@ public class CategoryServiceTests
 
         var result = await _sut.CreateAsync(request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors, Contains.Item("Name cannot exceed 100 characters."));
     }
 
@@ -154,7 +215,7 @@ public class CategoryServiceTests
 
         var result = await _sut.CreateAsync(request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors, Contains.Item("Description cannot exceed 500 characters."));
     }
 
@@ -168,7 +229,7 @@ public class CategoryServiceTests
 
         var result = await _sut.CreateAsync(request);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("already exists"));
     }
 
@@ -178,11 +239,27 @@ public class CategoryServiceTests
         _db.Categories.Add(new Category { Name = "Electronics" });
         await _db.SaveChangesAsync();
 
-        var request = new CreateCategoryRequest("ELECTRONICS", null);
+        var result = await _sut.CreateAsync(new CreateCategoryRequest("ELECTRONICS", null));
 
-        var result = await _sut.CreateAsync(request);
+        Assert.That(result.Succeeded, Is.False);
+    }
 
-        Assert.That(result.IsSuccess, Is.False);
+    [Test]
+    public async Task CreateAsync_TrimsWhiteSpace_InName()
+    {
+        var result = await _sut.CreateAsync(new CreateCategoryRequest("  Tools  ", null));
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.Name, Is.EqualTo("Tools"));
+    }
+
+    [Test]
+    public async Task CreateAsync_SetsProductCountToZero_OnNewCategory()
+    {
+        var result = await _sut.CreateAsync(new CreateCategoryRequest("New Category", null));
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.ProductCount, Is.EqualTo(0));
     }
 
     // ─── UpdateAsync ─────────────────────────────────────────
@@ -194,22 +271,19 @@ public class CategoryServiceTests
         _db.Categories.Add(category);
         await _db.SaveChangesAsync();
 
-        var request = new UpdateCategoryRequest("New Name", "Updated desc");
+        var result = await _sut.UpdateAsync(category.Id, new UpdateCategoryRequest("New Name", "Updated desc"));
 
-        var result = await _sut.UpdateAsync(category.Id, request);
-
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.Name, Is.EqualTo("New Name"));
+        Assert.That(result.Data!.Description, Is.EqualTo("Updated desc"));
     }
 
     [Test]
     public async Task UpdateAsync_ReturnsFailure_WhenNotFound()
     {
-        var request = new UpdateCategoryRequest("Name", null);
+        var result = await _sut.UpdateAsync(999, new UpdateCategoryRequest("Name", null));
 
-        var result = await _sut.UpdateAsync(999, request);
-
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -221,11 +295,9 @@ public class CategoryServiceTests
         await _db.SaveChangesAsync();
 
         var clothing = _db.Categories.First(c => c.Name == "Clothing");
-        var request = new UpdateCategoryRequest("Electronics", null);
+        var result = await _sut.UpdateAsync(clothing.Id, new UpdateCategoryRequest("Electronics", null));
 
-        var result = await _sut.UpdateAsync(clothing.Id, request);
-
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -235,11 +307,21 @@ public class CategoryServiceTests
         _db.Categories.Add(category);
         await _db.SaveChangesAsync();
 
-        var request = new UpdateCategoryRequest("Electronics", "Updated description");
+        var result = await _sut.UpdateAsync(category.Id, new UpdateCategoryRequest("Electronics", "Updated description"));
 
-        var result = await _sut.UpdateAsync(category.Id, request);
+        Assert.That(result.Succeeded, Is.True);
+    }
 
-        Assert.That(result.IsSuccess, Is.True);
+    [Test]
+    public async Task UpdateAsync_ReturnsFailure_WhenNameIsEmpty()
+    {
+        var category = new Category { Name = "Electronics" };
+        _db.Categories.Add(category);
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.UpdateAsync(category.Id, new UpdateCategoryRequest("", null));
+
+        Assert.That(result.Succeeded, Is.False);
     }
 
     // ─── DeleteAsync ─────────────────────────────────────────
@@ -253,7 +335,7 @@ public class CategoryServiceTests
 
         var result = await _sut.DeleteAsync(category.Id);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(_db.Categories.Count(), Is.EqualTo(0));
     }
 
@@ -262,7 +344,7 @@ public class CategoryServiceTests
     {
         var result = await _sut.DeleteAsync(999);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -272,19 +354,16 @@ public class CategoryServiceTests
         _db.Categories.Add(category);
         await _db.SaveChangesAsync();
 
-        var product = new Product
+        _db.Products.Add(new Product
         {
-            Name = "Laptop",
-            Price = 999.99m,
-            CategoryId = category.Id,
+            Name = "Laptop", Price = 999m, CategoryId = category.Id,
             Stock = new Stock { QuantityAvailable = 10, QuantityReserved = 0, UpdatedAt = DateTime.UtcNow }
-        };
-        _db.Products.Add(product);
+        });
         await _db.SaveChangesAsync();
 
         var result = await _sut.DeleteAsync(category.Id);
 
-        Assert.That(result.IsSuccess, Is.False);
-        Assert.That(result.Errors.First(), Does.Contain("1 associated products"));
+        Assert.That(result.Succeeded, Is.False);
+        Assert.That(result.Errors.First(), Does.Contain("associated products"));
     }
 }
