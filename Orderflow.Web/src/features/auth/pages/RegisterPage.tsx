@@ -33,10 +33,11 @@ export function RegisterPage() {
       navigate("/login", {
         state: { message: "Registro exitoso. Por favor inicia sesión." },
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { message?: string; errors?: string[] } } };
       setError(
-        err.response?.data?.message ||
-          err.response?.data?.errors?.join(", ") ||
+        axiosErr.response?.data?.message ||
+          axiosErr.response?.data?.errors?.join(", ") ||
           "Error al registrarse. Por favor intenta de nuevo."
       );
     } finally {
