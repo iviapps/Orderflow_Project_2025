@@ -12,12 +12,15 @@ interface UserProfile {
   phoneNumberConfirmed: boolean;
   twoFactorEnabled: boolean;
   roles: string[];
+  firstName?: string;
+  lastName?: string;
+  profilePictureUrl?: string;
 }
 
 export function ProfilePage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, logout, refreshProfile } = useAuth();
+  const { isAuthenticated, logout, refreshProfile, loading: authLoading } = useAuth();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -26,7 +29,12 @@ export function ProfilePage() {
 
   // Edit profile state
   const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ userName: "", phoneNumber: "" });
+  const [editForm, setEditForm] = useState({
+    userName: "",
+    phoneNumber: "",
+    firstName: "",
+    lastName: "",
+  });
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState("");
 
@@ -41,12 +49,15 @@ export function ProfilePage() {
   const [passwordError, setPasswordError] = useState("");
 
   useEffect(() => {
+    // Wait for auth to finish initializing before checking authentication
+    if (authLoading) return;
+
     if (!isAuthenticated) {
       navigate("/login");
       return;
     }
     loadProfile();
-  }, [isAuthenticated, navigate]);
+  }, [authLoading, isAuthenticated, navigate]);
 
   const loadProfile = () => {
     setLoading(true);
@@ -57,6 +68,8 @@ export function ProfilePage() {
         setEditForm({
           userName: response.data.userName,
           phoneNumber: response.data.phoneNumber || "",
+          firstName: response.data.firstName || "",
+          lastName: response.data.lastName || "",
         });
         setLoading(false);
       })
@@ -79,6 +92,8 @@ export function ProfilePage() {
       const response = await api.put("/api/v1/users/me", {
         userName: editForm.userName,
         phoneNumber: editForm.phoneNumber || null,
+        firstName: editForm.firstName || null,
+        lastName: editForm.lastName || null,
       });
       setProfile((prev) =>
         prev
@@ -86,6 +101,8 @@ export function ProfilePage() {
               ...prev,
               userName: response.data.userName ?? editForm.userName,
               phoneNumber: response.data.phoneNumber ?? editForm.phoneNumber,
+              firstName: editForm.firstName || prev.firstName,
+              lastName: editForm.lastName || prev.lastName,
             }
           : prev
       );
@@ -146,7 +163,8 @@ export function ProfilePage() {
     navigate("/login");
   };
 
-  if (loading) {
+  // While auth is still initializing, show a neutral spinner
+  if (authLoading || loading) {
     return (
       <div className="flex justify-center items-center min-h-[400px]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
@@ -164,6 +182,13 @@ export function ProfilePage() {
 
   if (!profile) return null;
 
+  const displayName =
+    profile.firstName || profile.lastName
+      ? [profile.firstName, profile.lastName].filter(Boolean).join(" ")
+      : profile.userName;
+
+  const isGoogleUser = !!profile.profilePictureUrl;
+
   return (
     <div className="max-w-4xl mx-auto mt-8">
       {successMsg && (
@@ -178,14 +203,35 @@ export function ProfilePage() {
       <div className="bg-white shadow-md rounded-lg overflow-hidden">
         <div className="bg-gradient-to-r from-blue-500 to-blue-600 px-6 py-8">
           <div className="flex items-center gap-4">
-            <div className="bg-white/20 backdrop-blur-sm p-4 rounded-full">
-              <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-            </div>
+            {/* Avatar: Google photo or default icon */}
+            {isGoogleUser ? (
+              <img
+                src={profile.profilePictureUrl}
+                alt={displayName}
+                className="w-20 h-20 rounded-full border-4 border-white/30 object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="bg-white/20 backdrop-blur-sm p-4 rounded-full">
+                <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+              </div>
+            )}
             <div>
-              <h1 className="text-3xl font-bold text-white">Mi Perfil</h1>
+              <h1 className="text-3xl font-bold text-white">{displayName}</h1>
               <p className="text-blue-100 mt-1">{profile.email}</p>
+              {isGoogleUser && (
+                <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-white/20 text-white">
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                  </svg>
+                  Cuenta de Google
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -195,6 +241,19 @@ export function ProfilePage() {
           {!editing && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {(profile.firstName || profile.lastName) && (
+                  <>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Nombre</label>
+                      <span className="text-gray-900">{profile.firstName || "—"}</span>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Apellido</label>
+                      <span className="text-gray-900">{profile.lastName || "—"}</span>
+                    </div>
+                  </>
+                )}
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
                   <div className="flex items-center gap-2">
@@ -256,6 +315,36 @@ export function ProfilePage() {
                 </div>
               )}
 
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="firstName" className="block text-sm font-medium text-gray-700 mb-1">
+                    Nombre
+                  </label>
+                  <input
+                    type="text"
+                    id="firstName"
+                    value={editForm.firstName}
+                    onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Tu nombre"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="lastName" className="block text-sm font-medium text-gray-700 mb-1">
+                    Apellido
+                  </label>
+                  <input
+                    type="text"
+                    id="lastName"
+                    value={editForm.lastName}
+                    onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Tu apellido"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label htmlFor="userName" className="block text-sm font-medium text-gray-700 mb-1">
                   Nombre de Usuario
@@ -297,7 +386,12 @@ export function ProfilePage() {
                   onClick={() => {
                     setEditing(false);
                     setEditError("");
-                    setEditForm({ userName: profile.userName, phoneNumber: profile.phoneNumber || "" });
+                    setEditForm({
+                      userName: profile.userName,
+                      phoneNumber: profile.phoneNumber || "",
+                      firstName: profile.firstName || "",
+                      lastName: profile.lastName || "",
+                    });
                   }}
                   className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-4 rounded-md transition"
                 >
@@ -307,7 +401,7 @@ export function ProfilePage() {
             </form>
           )}
 
-          {/* Change Password Form */}
+          {/* Change Password Form — hidden for Google-only accounts */}
           {changingPassword && (
             <form onSubmit={handlePasswordSubmit} className="mt-6 pt-6 border-t border-gray-200 space-y-4">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Cambiar Contrasena</h3>
@@ -399,7 +493,7 @@ export function ProfilePage() {
                   Editar Perfil
                 </button>
               )}
-              {!changingPassword && (
+              {!changingPassword && !isGoogleUser && (
                 <button
                   onClick={() => setChangingPassword(true)}
                   className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-4 rounded-md transition"
