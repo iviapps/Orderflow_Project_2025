@@ -169,7 +169,7 @@ public class ProductServiceTests
 
         var page2 = await _sut.GetAllAsync(page: 2, pageSize: 3);
 
-        Assert.That(result: page2.Succeeded, expression: Is.True);
+        Assert.That(page2.Succeeded, Is.True);
         Assert.That(page2.Data!.Count(), Is.EqualTo(2));
     }
 
