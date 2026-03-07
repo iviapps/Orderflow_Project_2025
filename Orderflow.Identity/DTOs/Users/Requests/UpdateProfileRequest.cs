@@ -14,4 +14,14 @@ public record UpdateProfileRequest
     /// Phone number (nullable)
     /// </summary>
     public string? PhoneNumber { get; init; }
+
+    /// <summary>
+    /// First name (optional)
+    /// </summary>
+    public string? FirstName { get; init; }
+
+    /// <summary>
+    /// Last name (optional)
+    /// </summary>
+    public string? LastName { get; init; }
 }
