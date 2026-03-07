@@ -17,6 +17,8 @@ on:
       - develop
     paths:
       - 'Orderflow.API.Gateway/**'
+      - 'Orderflow.ServiceDefaults/**'
+      - 'Orderflow.Shared/**'
   workflow_dispatch:
 
 env:
@@ -38,8 +40,8 @@ jobs:
           dotnet-version: '10.0.x'
           dotnet-quality: 'preview'
 
-      - name: Restore dependencies
-        run: dotnet restore Orderflow.API.Gateway/Orderflow.ApiGateway.csproj
+      - name: Restore solution
+        run: dotnet restore ProyectoOrderflow.sln
 
       - name: Build
         run: dotnet build Orderflow.API.Gateway/Orderflow.ApiGateway.csproj --no-restore -c Release

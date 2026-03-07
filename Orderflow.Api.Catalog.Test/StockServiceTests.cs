@@ -31,12 +31,7 @@ public class StockServiceTests
             Name = "Test Product",
             Price = 10m,
             CategoryId = category.Id,
-            Stock = new Stock
-            {
-                QuantityAvailable = 100,
-                QuantityReserved = 0,
-                UpdatedAt = DateTime.UtcNow
-            }
+            Stock = new Stock { QuantityAvailable = 100, QuantityReserved = 0, UpdatedAt = DateTime.UtcNow }
         };
         _db.Products.Add(_testProduct);
         await _db.SaveChangesAsync();
@@ -55,9 +50,18 @@ public class StockServiceTests
     {
         var result = await _sut.GetByProductIdAsync(_testProduct.Id);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(100));
         Assert.That(result.Data!.QuantityReserved, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task GetByProductIdAsync_ReturnsProductName_InResponse()
+    {
+        var result = await _sut.GetByProductIdAsync(_testProduct.Id);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.ProductName, Is.EqualTo("Test Product"));
     }
 
     [Test]
@@ -65,7 +69,8 @@ public class StockServiceTests
     {
         var result = await _sut.GetByProductIdAsync(999);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
+        Assert.That(result.Errors, Is.Not.Empty);
     }
 
     // ─── UpdateStockAsync ────────────────────────────────────
@@ -75,17 +80,8 @@ public class StockServiceTests
     {
         var result = await _sut.UpdateStockAsync(_testProduct.Id, 50);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(50));
-    }
-
-    [Test]
-    public async Task UpdateStockAsync_ReturnsFailure_WhenQuantityIsNegative()
-    {
-        var result = await _sut.UpdateStockAsync(_testProduct.Id, -1);
-
-        Assert.That(result.IsSuccess, Is.False);
-        Assert.That(result.Errors.First(), Does.Contain("negative"));
     }
 
     [Test]
@@ -93,8 +89,17 @@ public class StockServiceTests
     {
         var result = await _sut.UpdateStockAsync(_testProduct.Id, 0);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task UpdateStockAsync_ReturnsFailure_WhenQuantityIsNegative()
+    {
+        var result = await _sut.UpdateStockAsync(_testProduct.Id, -1);
+
+        Assert.That(result.Succeeded, Is.False);
+        Assert.That(result.Errors.First(), Does.Contain("negative"));
     }
 
     [Test]
@@ -102,7 +107,7 @@ public class StockServiceTests
     {
         var result = await _sut.UpdateStockAsync(999, 50);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     // ─── ReserveStockAsync ───────────────────────────────────
@@ -112,9 +117,19 @@ public class StockServiceTests
     {
         var result = await _sut.ReserveStockAsync(_testProduct.Id, 30);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(70));
         Assert.That(result.Data!.QuantityReserved, Is.EqualTo(30));
+    }
+
+    [Test]
+    public async Task ReserveStockAsync_ReservesExactAvailableQuantity()
+    {
+        var result = await _sut.ReserveStockAsync(_testProduct.Id, 100);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(0));
+        Assert.That(result.Data!.QuantityReserved, Is.EqualTo(100));
     }
 
     [Test]
@@ -122,7 +137,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReserveStockAsync(_testProduct.Id, 101);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Insufficient stock"));
     }
 
@@ -131,7 +146,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReserveStockAsync(_testProduct.Id, 0);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("greater than zero"));
     }
 
@@ -140,7 +155,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReserveStockAsync(_testProduct.Id, -5);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -148,31 +163,33 @@ public class StockServiceTests
     {
         var result = await _sut.ReserveStockAsync(999, 1);
 
-        Assert.That(result.IsSuccess, Is.False);
-    }
-
-    [Test]
-    public async Task ReserveStockAsync_ReservesExactAvailableQuantity()
-    {
-        var result = await _sut.ReserveStockAsync(_testProduct.Id, 100);
-
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(0));
-        Assert.That(result.Data!.QuantityReserved, Is.EqualTo(100));
+        Assert.That(result.Succeeded, Is.False);
     }
 
     // ─── ReleaseStockAsync ───────────────────────────────────
 
     [Test]
-    public async Task ReleaseStockAsync_ReleasesStock_WhenReservedExists()
+    public async Task ReleaseStockAsync_ReleasesStock_AfterReservation()
     {
         await _sut.ReserveStockAsync(_testProduct.Id, 40);
 
         var result = await _sut.ReleaseStockAsync(_testProduct.Id, 20);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(80));
         Assert.That(result.Data!.QuantityReserved, Is.EqualTo(20));
+    }
+
+    [Test]
+    public async Task ReleaseStockAsync_ReleasesFullReservation()
+    {
+        await _sut.ReserveStockAsync(_testProduct.Id, 50);
+
+        var result = await _sut.ReleaseStockAsync(_testProduct.Id, 50);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(100));
+        Assert.That(result.Data!.QuantityReserved, Is.EqualTo(0));
     }
 
     [Test]
@@ -180,7 +197,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReleaseStockAsync(_testProduct.Id, 1);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Cannot release more than reserved"));
     }
 
@@ -189,7 +206,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReleaseStockAsync(_testProduct.Id, 0);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -197,7 +214,7 @@ public class StockServiceTests
     {
         var result = await _sut.ReleaseStockAsync(999, 1);
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 
     // ─── AdjustStockAsync ────────────────────────────────────
@@ -205,19 +222,28 @@ public class StockServiceTests
     [Test]
     public async Task AdjustStockAsync_IncreasesStock_WhenPositiveAdjustment()
     {
-        var result = await _sut.AdjustStockAsync(_testProduct.Id, 50, "Restock");
+        var result = await _sut.AdjustStockAsync(_testProduct.Id, 50, "Restock from supplier");
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(150));
     }
 
     [Test]
     public async Task AdjustStockAsync_DecreasesStock_WhenNegativeAdjustment()
     {
-        var result = await _sut.AdjustStockAsync(_testProduct.Id, -30, "Correction");
+        var result = await _sut.AdjustStockAsync(_testProduct.Id, -30, "Damaged goods correction");
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Succeeded, Is.True);
         Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(70));
+    }
+
+    [Test]
+    public async Task AdjustStockAsync_AllowsAdjustmentToZero()
+    {
+        var result = await _sut.AdjustStockAsync(_testProduct.Id, -100, "Clear stock");
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.Data!.QuantityAvailable, Is.EqualTo(0));
     }
 
     [Test]
@@ -225,7 +251,7 @@ public class StockServiceTests
     {
         var result = await _sut.AdjustStockAsync(_testProduct.Id, -101, "Error");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("negative stock"));
     }
 
@@ -234,8 +260,16 @@ public class StockServiceTests
     {
         var result = await _sut.AdjustStockAsync(_testProduct.Id, 10, "");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
         Assert.That(result.Errors.First(), Does.Contain("Reason is required"));
+    }
+
+    [Test]
+    public async Task AdjustStockAsync_ReturnsFailure_WhenReasonIsWhitespace()
+    {
+        var result = await _sut.AdjustStockAsync(_testProduct.Id, 10, "   ");
+
+        Assert.That(result.Succeeded, Is.False);
     }
 
     [Test]
@@ -243,6 +277,6 @@ public class StockServiceTests
     {
         var result = await _sut.AdjustStockAsync(999, 10, "Reason");
 
-        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Succeeded, Is.False);
     }
 }
