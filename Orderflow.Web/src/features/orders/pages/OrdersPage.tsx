@@ -20,16 +20,14 @@ interface OrderItem {
 
 export function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(() => !!tokenStorage.get());
+  const [error, setError] = useState(() =>
+    tokenStorage.get() ? "" : "Debes iniciar sesión para ver tus pedidos"
+  );
 
   useEffect(() => {
     const token = tokenStorage.get();
-    if (!token) {
-      setError("Debes iniciar sesión para ver tus pedidos");
-      setLoading(false);
-      return;
-    }
+    if (!token) return;
 
     // Configurar el header de autorización
     api.defaults.headers.common["Authorization"] = `Bearer ${token}`;

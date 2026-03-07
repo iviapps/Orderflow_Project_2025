@@ -1,35 +1,33 @@
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "../../lib/auth";
 
+function NavLink({
+  to,
+  children,
+  icon,
+}: {
+  to: string;
+  children: React.ReactNode;
+  icon?: React.ReactNode;
+}) {
+  const location = useLocation();
+  const active = location.pathname === to;
+  return (
+    <Link
+      to={to}
+      className={`flex items-center gap-2 text-sm font-medium transition-all duration-200 ${
+        active ? "text-primary-600" : "text-gray-700 hover:text-primary-600"
+      }`}
+    >
+      {icon}
+      {children}
+    </Link>
+  );
+}
+
 function AppNavigation() {
   const { isAuthenticated, isAdmin, user, logout } = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
-
-  const isActive = (path: string) => location.pathname === path;
-
-  const NavLink = ({
-    to,
-    children,
-    icon,
-  }: {
-    to: string;
-    children: React.ReactNode;
-    icon?: React.ReactNode;
-  }) => {
-    const active = isActive(to);
-    return (
-      <Link
-        to={to}
-        className={`flex items-center gap-2 text-sm font-medium transition-all duration-200 ${
-          active ? "text-primary-600" : "text-gray-700 hover:text-primary-600"
-        }`}
-      >
-        {icon}
-        {children}
-      </Link>
-    );
-  };
 
   const handleLogout = () => {
     logout();

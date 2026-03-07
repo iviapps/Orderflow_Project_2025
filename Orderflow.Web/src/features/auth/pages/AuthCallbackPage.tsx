@@ -9,15 +9,12 @@ export function AuthCallbackPage() {
   const { login } = useAuth();
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const token = searchParams.get("token");
-    const userId = searchParams.get("userId");
-    const isNewUser = searchParams.get("isNewUser") === "True" || searchParams.get("isNewUser") === "true";
+  const token = searchParams.get("token");
+  const userId = searchParams.get("userId");
+  const isNewUser = searchParams.get("isNewUser") === "True" || searchParams.get("isNewUser") === "true";
 
-    if (!token || !userId) {
-      setError("No se recibieron los datos de autenticacion.");
-      return;
-    }
+  useEffect(() => {
+    if (!token || !userId) return;
 
     // Set the token temporarily to fetch the user profile
     api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
@@ -66,7 +63,23 @@ export function AuthCallbackPage() {
           setError("Error al procesar la autenticacion.");
         }
       });
-  }, [searchParams, login, navigate]);
+  }, [token, userId, isNewUser, login, navigate]);
+
+  if (!token || !userId) {
+    return (
+      <div className="max-w-md mx-auto mt-16 text-center">
+        <div className="bg-red-50 border border-red-200 text-red-700 px-6 py-4 rounded-lg">
+          <p>No se recibieron los datos de autenticacion.</p>
+          <button
+            onClick={() => navigate("/login")}
+            className="mt-4 text-sm font-medium text-red-600 hover:text-red-800 underline"
+          >
+            Volver al inicio de sesion
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (error) {
     return (
