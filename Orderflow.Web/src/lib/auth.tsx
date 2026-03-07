@@ -65,23 +65,18 @@ function extractUserFromToken(token: string): AuthUser | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  // Initialize from stored token
-  useEffect(() => {
+  const [user, setUser] = useState<AuthUser | null>(() => {
     const token = tokenStorage.get();
-    if (token) {
-      const parsed = extractUserFromToken(token);
-      if (parsed) {
-        api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-        setUser(parsed);
-      } else {
-        tokenStorage.clear();
-      }
+    if (!token) return null;
+    const parsed = extractUserFromToken(token);
+    if (!parsed) {
+      tokenStorage.clear();
+      return null;
     }
-    setLoading(false);
-  }, []);
+    api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+    return parsed;
+  });
+  const [loading] = useState(false);
 
   // Set up axios interceptor for 401 responses
   useEffect(() => {
@@ -148,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {
