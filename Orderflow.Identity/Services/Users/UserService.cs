@@ -121,7 +121,10 @@ public class UserService : IUserService
             LockoutEnd = user.LockoutEnd,
             LockoutEnabled = user.LockoutEnabled,
             AccessFailedCount = user.AccessFailedCount,
-            Roles = roles
+            Roles = roles,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            ProfilePictureUrl = user.ProfilePictureUrl
         };
 
         return ServiceResult<UserDetailResponse>.Success(response);
@@ -376,6 +379,8 @@ public class UserService : IUserService
         // Update user properties
         user.UserName = request.UserName;
         user.PhoneNumber = request.PhoneNumber;
+        user.FirstName = request.FirstName;
+        user.LastName = request.LastName;
 
         var updateResult = await _userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
