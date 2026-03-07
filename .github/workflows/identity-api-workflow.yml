@@ -46,7 +46,7 @@ jobs:
 
       - name: Run Tests
         run: dotnet test Orderflow.Api.Identity.Test/Orderflow.Api.Identity.Test.csproj --verbosity normal -c Release
-        continue-on-error: true
+
 
   docker-build-push:
     name: Docker Build & Push

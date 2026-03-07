@@ -1,6 +1,6 @@
 # OrderFlow - E-Commerce Order Management System
 
-OrderFlow is a modern e-commerce platform built with **microservices architecture** using **.NET 10** for the backend and **React 19** for the frontend, orchestrated with **.NET Aspire**.
+OrderFlow is a production-grade e-commerce backend built with **microservices architecture** using **.NET 10**, exposed through a **React 19** API explorer dashboard, and fully orchestrated with **.NET Aspire** and **Docker**.
 
 ## Table of Contents
 
@@ -10,8 +10,10 @@ OrderFlow is a modern e-commerce platform built with **microservices architectur
 - [Communication Patterns](#communication-patterns)
 - [Business Workflows](#business-workflows)
 - [API Gateway](#api-gateway)
-- [Frontend](#frontend)
+- [Frontend Dashboard](#frontend-dashboard)
 - [Infrastructure](#infrastructure)
+- [Containerization](#containerization)
+- [CI/CD Pipelines](#cicd-pipelines)
 - [Observability](#observability)
 - [Installation and Execution](#installation-and-execution)
 - [Testing](#testing)
@@ -25,12 +27,12 @@ OrderFlow implements a **decoupled microservices architecture** with the **Datab
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                      FRONTEND (React 19)                        │
-│                  SPA Application - In development               │
-└────────────────────────────┬────────────────────────────────────┘
-                             │
-                             │ HTTP/JSON + JWT Auth
-                             ▼
+│                  FRONTEND DASHBOARD (React 19)                  │
+│               Interactive API Explorer & Sandbox                │
+└────────────────────────┬────────────────────────────────────────┘
+                         │
+                         │ HTTP/JSON + JWT Auth
+                         ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │               API GATEWAY (YARP) - Port 5000                    │
 │  ┌─────────────┐ ┌──────────────┐ ┌────────────────────────┐   │
@@ -103,20 +105,20 @@ Orderflow_Project_2025/
 │   ├── Controllers/                 # AuthController, UsersController
 │   ├── Services/                    # AuthService, UserService, TokenService
 │   ├── Data/                        # IdentityDbContext, Migrations
-│   └── Program.cs
+│   └── Dockerfile
 │
 ├── Orderflow.Catalog/               # Catalog Microservice
 │   ├── Controllers/                 # ProductsController, CategoriesController
-│   ├── Services/                    # ProductService, CategoryService
+│   ├── Services/                    # ProductService, CategoryService, StockService
 │   ├── Data/                        # CatalogDbContext, Entities
-│   └── Program.cs
+│   └── Dockerfile
 │
 ├── Orderflow.Orders/                # Orders Microservice
-│   ├── Controllers/                 # OrdersController
+│   ├── Controllers/                 # OrdersController, AdminOrdersController
 │   ├── Services/                    # OrderService
 │   ├── Clients/                     # CatalogClient (HTTP client)
 │   ├── Data/                        # OrdersDbContext, Entities
-│   └── Program.cs
+│   └── Dockerfile
 │
 ├── Orderflow.Notifications/         # Notifications Worker Service
 │   ├── Consumers/                   # MassTransit Consumers
@@ -124,14 +126,32 @@ Orderflow_Project_2025/
 │   │   ├── OrderCreatedConsumer.cs
 │   │   └── OrderCancelledConsumer.cs
 │   ├── Services/                    # EmailService
-│   └── Program.cs
+│   └── Dockerfile
 │
-├── Orderflow.Web/                   # React Frontend (In development)
+├── Orderflow.Web/                   # React 19 Frontend Dashboard
+│   ├── src/                         # Source code
+│   ├── Dockerfile                   # Multi-stage nginx build
+│   └── nginx.conf                   # Production nginx config
 │
-├── Orderflow.Api.Identity.Test/     # Identity Unit Tests
+├── Orderflow.Api.Identity.Test/     # Identity Unit Tests (NUnit)
+├── Orderflow.Api.Catalog.Test/      # Catalog Unit Tests (NUnit + InMemory EF)
+├── Orderflow.Api.Orders.Test/       # Orders Unit Tests (NUnit + InMemory EF + Moq)
 ├── TestOrderflow.Console/           # Integration Tests
 │
-├── docker-compose.yaml              # Docker Infrastructure
+├── .github/workflows/               # CI/CD Pipelines
+│   ├── identity-api-workflow.yml
+│   ├── catalog-api-workflow.yml
+│   ├── orders-api-workflow.yml
+│   ├── notifications-worker-workflow.yml
+│   ├── gateway-api-workflow.yml
+│   └── frontend-workflow.yml
+│
+├── scripts/
+│   └── init-databases.sql           # PostgreSQL multi-database init script
+│
+├── docker-compose.yaml              # Full stack containerization
+├── .env.example                     # Environment variable template
+├── .dockerignore                    # Docker build exclusions
 ├── Directory.Packages.props         # Centralized NuGet version management
 └── ProyectoOrderflow.sln            # .NET Solution
 ```
@@ -273,18 +293,6 @@ Used for operations requiring immediate response and real-time validation.
 - Reserve inventory for an order
 - Release stock on cancellation
 
-**Implementation:**
-```csharp
-// CatalogClient.cs in Orders Service
-private readonly HttpClient _http = httpClientFactory.CreateClient("catalog");
-
-// Configuration with Service Discovery
-builder.Services.AddHttpClient("catalog", client =>
-{
-    client.BaseAddress = new Uri("https+http://orderflow-catalog");
-});
-```
-
 ---
 
 ### Asynchronous Communication (RabbitMQ + MassTransit)
@@ -302,22 +310,10 @@ Used for decoupled operations, notifications, and background processing.
 **Integration Events:**
 ```csharp
 // Orderflow.Shared/Events/
-public interface IIntegrationEvent
-{
-    Guid EventId { get; }
-    DateTime Timestamp { get; }
-}
-
 public record UserRegisteredEvent(string UserId, string Email, string FirstName);
 public record OrderCreatedEvent(int OrderId, string UserId, IEnumerable<OrderItemEvent> Items);
-public record OrderCancelledEvent(int OrderId, string UserId, string Reason);
+public record OrderCancelledEvent(int OrderId, string UserId, IEnumerable<OrderItemEvent> Items);
 ```
-
-**Advantages:**
-- Complete decoupling between services
-- Background processing
-- Automatic retries with exponential backoff
-- Fault tolerance
 
 ---
 
@@ -326,134 +322,69 @@ public record OrderCancelledEvent(int OrderId, string UserId, string Reason);
 ### 1. User Registration
 
 ```
-┌─────────┐  POST /api/v1/auth/register  ┌────────────┐
-│ Client  │─────────────────────────────►│API Gateway │
-└─────────┘                              └─────┬──────┘
-                                               │
-                                               ▼
-                                        ┌──────────────┐
-                                        │   Identity   │
-                                        │   Service    │
-                                        └──────┬───────┘
-                                               │
-                    ┌──────────────────────────┼──────────────────────────┐
-                    │                          │                          │
-                    ▼                          ▼                          ▼
-             ┌────────────┐           ┌──────────────┐           ┌──────────────┐
-             │  Create in │           │   Generate   │           │   Publish    │
-             │  identitydb│           │  JWT Token   │           │UserRegistered│
-             └────────────┘           └──────────────┘           │   Event      │
-                                                                 └──────┬───────┘
-                                                                        │
-                                                                        ▼
-                                                                 ┌──────────────┐
-                                                                 │Notifications │
-                                                                 │   Worker     │
-                                                                 └──────┬───────┘
-                                                                        │
-                                                                        ▼
-                                                                 ┌──────────────┐
-                                                                 │   Welcome    │
-                                                                 │    Email     │
-                                                                 └──────────────┘
+Client → POST /api/v1/auth/register → API Gateway → Identity Service
+                                                          │
+                              ┌───────────────────────────┼────────────────────┐
+                              ▼                           ▼                    ▼
+                       Create in identitydb        Generate JWT Token   Publish UserRegisteredEvent
+                                                                               │
+                                                                               ▼
+                                                                     Notifications Worker
+                                                                               │
+                                                                               ▼
+                                                                         Welcome Email
 ```
-
----
 
 ### 2. Order Creation (Complete Workflow)
 
 ```
-┌─────────┐  POST /api/v1/orders + JWT   ┌────────────┐
-│ Client  │─────────────────────────────►│API Gateway │
-└─────────┘                              └─────┬──────┘
-                                               │ Validates JWT
-                                               │ Rate Limit
-                                               ▼
-                                        ┌──────────────┐
-                                        │   Orders     │
-                                        │   Service    │
-                                        └──────┬───────┘
-                                               │
-           ┌───────────────────────────────────┤
-           │                                   │
-           ▼                                   ▼
-    ┌──────────────┐                  ┌──────────────────┐
-    │   Validate   │  HTTP Request   │     Catalog      │
-    │   Products   │────────────────►│     Service      │
-    │              │◄────────────────│                  │
-    └──────────────┘  Product Data   └─────────┬────────┘
+Client → POST /api/v1/orders + JWT → API Gateway (validates JWT + Rate Limit)
                                                │
                                                ▼
-                                      ┌──────────────────┐
-                                      │  Reserve Stock   │
-                                      │  in catalogdb    │
-                                      └─────────┬────────┘
-                                                │
-                    ┌───────────────────────────┤
-                    │                           │
-                    ▼                           ▼
-             ┌────────────┐            ┌──────────────────┐
-             │ Create in  │            │    Publish       │
-             │  ordersdb  │            │ OrderCreatedEvent│
-             │            │            └────────┬─────────┘
-             └────────────┘                     │
-                                                ▼
-                                        ┌───────────────┐
-                                        │ Notifications │
-                                        │    Worker     │
-                                        └───────┬───────┘
-                                                │
-                                                ▼
-                                        ┌───────────────┐
-                                        │ Confirmation  │
-                                        │    Email      │
-                                        └───────────────┘
+                                         Orders Service
+                                               │
+                      ┌────────────────────────┤
+                      ▼                        ▼
+              Validate Products    →    Catalog Service (HTTP)
+                      │                        │
+                      └────────────────────────┘
+                                               │
+                                               ▼
+                                       Reserve Stock in catalogdb
+                                               │
+                              ┌────────────────┤
+                              ▼                ▼
+                       Create in ordersdb   Publish OrderCreatedEvent
+                                                       │
+                                                       ▼
+                                             Notifications Worker
+                                                       │
+                                                       ▼
+                                              Order Confirmation Email
 ```
-
----
 
 ### 3. Order Cancellation
 
 ```
 POST /api/v1/orders/{id}/cancel
-              │
-              ▼
-┌──────────────────────────────────────────────────────────────┐
-│                      Orders Service                           │
-│                                                               │
-│  1. Validate that the user is the order owner                │
-│  2. Validate that the status allows cancellation             │
-│     (Pending or Confirmed)                                    │
-│                                                               │
-└─────────────────────────────┬────────────────────────────────┘
-                              │
-                              ▼
-┌──────────────────────────────────────────────────────────────┐
-│                     Catalog Service                           │
-│                                                               │
-│  3. Release reserved stock for each item                     │
-│     QuantityReserved -= quantity                              │
-│     QuantityAvailable += quantity                             │
-│                                                               │
-└─────────────────────────────┬────────────────────────────────┘
-                              │
-                              ▼
-┌──────────────────────────────────────────────────────────────┐
-│                      Orders Service                           │
-│                                                               │
-│  4. Update status to "Cancelled"                             │
-│  5. Publish OrderCancelledEvent to RabbitMQ                  │
-│                                                               │
-└─────────────────────────────┬────────────────────────────────┘
-                              │
-                              ▼
-┌──────────────────────────────────────────────────────────────┐
-│                   Notifications Worker                        │
-│                                                               │
-│  6. Consume OrderCancelledEvent                              │
-│  7. Send cancellation email                                  │
-│                                                               │
-└──────────────────────────────────────────────────────────────┘
+        │
+        ▼
+  Orders Service
+  1. Validate order owner
+  2. Validate cancellable status (Pending or Confirmed)
+        │
+        ▼
+  Catalog Service (HTTP)
+  3. Release reserved stock per item
+        │
+        ▼
+  Orders Service
+  4. Update status to "Cancelled"
+  5. Publish OrderCancelledEvent
+        │
+        ▼
+  Notifications Worker
+  6. Send cancellation email
 ```
 
 ---
@@ -499,17 +430,22 @@ The **API Gateway** is the single entry point for all client requests. Implement
 
 ---
 
-## Frontend
+## Frontend Dashboard
 
-> **Status: In development**
+The frontend is a **React 19 Single Page Application** built as an interactive sandbox to explore and exercise all backend API capabilities in real time. It connects **exclusively** to the API Gateway—never directly to the microservices—making it the ideal tool for validating the full request lifecycle: authentication, authorization, rate limiting, and event-driven flows.
 
-The frontend is a **Single Page Application (SPA)** that communicates **exclusively** with the API Gateway. It never connects directly to the microservices.
+### What It Does
+
+- **Live authentication**: register, login, and inspect JWT tokens
+- **Product & category browsing**: real-time catalog with search and filters
+- **Order management**: place orders, track status transitions, and trigger cancellations
+- **Event observation**: watch notifications flow through RabbitMQ via MailDev
 
 ### Backend Connection
 
 ```
 ┌──────────────────────┐
-│     Frontend SPA     │
+│   Frontend Dashboard │
 │       React 19       │
 └──────────┬───────────┘
            │
@@ -530,32 +466,11 @@ The frontend is a **Single Page Application (SPA)** that communicates **exclusiv
 
 ### Connection Configuration
 
-The frontend automatically obtains the gateway URL from **.NET Aspire** via environment variables:
+The frontend obtains the gateway URL automatically from **.NET Aspire** via environment variables:
 
 ```typescript
-// config.ts - The variable is injected by Aspire
+// config.ts - injected by Aspire or .env
 const gatewayUrl = import.meta.env.VITE_API_GATEWAY_URL;
-```
-
-> **Note:** No manual `.env` file is required. Aspire automatically configures `VITE_API_GATEWAY_URL` when orchestrating the services.
-
-### Communication Pattern
-
-```typescript
-// Axios base configuration
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_GATEWAY_URL,
-  headers: { 'Content-Type': 'application/json' },
-});
-
-// JWT Interceptor
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
 ```
 
 ### Frontend Technology Stack
@@ -564,7 +479,7 @@ api.interceptors.request.use((config) => {
 |-----------|------------|---------|
 | Framework | React | 19.2.0 |
 | Language | TypeScript | 5.9.3 |
-| Build Tool | Vite (rolldown) | 7.2.5 |
+| Build Tool | Vite (rolldown) | 6.3.5 |
 | Routing | React Router | 7.10.1 |
 | State/Cache | TanStack Query | 5.90.12 |
 | HTTP Client | Axios | 1.13.2 |
@@ -574,71 +489,136 @@ api.interceptors.request.use((config) => {
 
 ## Infrastructure
 
-### Docker Compose (Manual Development)
-
-```yaml
-services:
-  postgres:
-    image: postgres:16
-    ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
-    # Databases: identitydb, catalogdb, ordersdb
-
-  redis:
-    image: redis:7
-    ports: ["6379:6379"]
-    volumes: [redisdata:/data]
-```
-
-### .NET Aspire (Recommended)
+### .NET Aspire (Recommended for Development)
 
 Aspire automatically orchestrates all infrastructure:
 
 ```csharp
 // AppHost.cs
 var postgres = builder.AddPostgres("postgres")
-    .WithDataVolume("Orderflow-postgres-data")
+    .WithDataVolume("orderflow-postgres-data-v2")
     .WithPgAdmin();
 
 var identityDb = postgres.AddDatabase("identitydb");
-var catalogDb = postgres.AddDatabase("catalogdb");
-var ordersDb = postgres.AddDatabase("ordersdb");
+var catalogDb  = postgres.AddDatabase("catalogdb");
+var ordersDb   = postgres.AddDatabase("ordersdb");
 
-var redis = builder.AddRedis("cache");
-
-var rabbitmq = builder.AddRabbitMQ("messaging")
-    .WithManagementPlugin();
-
-var maildev = builder.AddContainer("maildev", "maildev/maildev")
-    .WithHttpEndpoint(port: 1080);  // UI for viewing emails
+var redis    = builder.AddRedis("cache");
+var rabbitmq = builder.AddRabbitMQ("messaging").WithManagementPlugin();
+var maildev  = builder.AddContainer("maildev", "maildev/maildev");
 ```
 
-### Services Registered in Aspire
+---
 
-```csharp
-// Each service with its dependencies
-var identity = builder.AddProject<Projects.Orderflow_Identity>()
-    .WithReference(identityDb)
-    .WithReference(rabbitmq);
+## Containerization
 
-var catalog = builder.AddProject<Projects.Orderflow_Catalog>()
-    .WithReference(catalogDb);
+Every service has a dedicated **multi-stage Dockerfile** using the official Microsoft .NET 10 images. A single `docker-compose.yaml` at the root orchestrates the full stack.
 
-var orders = builder.AddProject<Projects.Orderflow_Orders>()
-    .WithReference(ordersDb)
-    .WithReference(rabbitmq)
-    .WithReference(catalog);  // HTTP client
+### Dockerfiles
 
-var notifications = builder.AddProject<Projects.Orderflow_Notifications>()
-    .WithReference(rabbitmq)
-    .WithReference(maildev);
+| Service | Base Image | Port |
+|---------|------------|------|
+| `Orderflow.Identity` | `mcr.microsoft.com/dotnet/aspnet:10.0` | 8080 |
+| `Orderflow.Catalog` | `mcr.microsoft.com/dotnet/aspnet:10.0` | 8080 |
+| `Orderflow.Orders` | `mcr.microsoft.com/dotnet/aspnet:10.0` | 8080 |
+| `Orderflow.Notifications` | `mcr.microsoft.com/dotnet/runtime:10.0` | — |
+| `Orderflow.API.Gateway` | `mcr.microsoft.com/dotnet/aspnet:10.0` | 8080 |
+| `Orderflow.Web` | `nginx:alpine` | 80 |
 
-var gateway = builder.AddProject<Projects.Orderflow_API_Gateway>()
-    .WithReference(identity)
-    .WithReference(catalog)
-    .WithReference(orders)
-    .WithReference(redis);
+### Quick Start with Docker Compose
+
+```bash
+# 1. Copy and fill the environment file
+cp .env.example .env
+# Edit .env with your values (see .env.example for guidance)
+
+# 2. Start the full stack
+docker-compose up -d
+
+# 3. Check status
+docker-compose ps
+
+# 4. View logs
+docker-compose logs -f gateway
 ```
+
+### Environment Variables
+
+All sensitive configuration is managed through environment variables. See `.env.example` for a complete reference with documentation for each variable.
+
+**Required variables:**
+
+| Variable | Description |
+|----------|-------------|
+| `POSTGRES_USER` | PostgreSQL username |
+| `POSTGRES_PASSWORD` | PostgreSQL password |
+| `RABBITMQ_USER` | RabbitMQ username |
+| `RABBITMQ_PASSWORD` | RabbitMQ password |
+| `JWT_SECRET` | JWT signing key (minimum 32 characters) |
+
+**Optional variables:**
+
+| Variable | Description |
+|----------|-------------|
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
+| `FRONTEND_URL` | Frontend URL for OAuth redirects |
+
+### Docker Compose Services
+
+| Container | Image | Exposed Port |
+|-----------|-------|-------------|
+| `orderflow-postgres` | postgres:16 | 5432 |
+| `orderflow-redis` | redis:7-alpine | 6379 |
+| `orderflow-rabbitmq` | rabbitmq:3-management-alpine | 5672, 15672 |
+| `orderflow-maildev` | maildev/maildev | 1080, 1025 |
+| `orderflow-identity` | orderflow-identity:latest | 5001 |
+| `orderflow-catalog` | orderflow-catalog:latest | 5002 |
+| `orderflow-orders` | orderflow-orders:latest | 5003 |
+| `orderflow-notifications` | orderflow-notifications:latest | — |
+| `orderflow-gateway` | orderflow-gateway:latest | 5000 |
+
+---
+
+## CI/CD Pipelines
+
+Each service has a dedicated GitHub Actions workflow that builds, tests, and pushes a Docker image to **GitHub Container Registry (ghcr.io)**.
+
+### Workflows
+
+| Workflow | Trigger Path | Docker Image |
+|----------|-------------|-------------|
+| `identity-api-workflow.yml` | `Orderflow.Identity/**` | `ghcr.io/.../orderflow-identity-api` |
+| `catalog-api-workflow.yml` | `Orderflow.Catalog/**` | `ghcr.io/.../orderflow-catalog-api` |
+| `orders-api-workflow.yml` | `Orderflow.Orders/**` | `ghcr.io/.../orderflow-orders-api` |
+| `notifications-worker-workflow.yml` | `Orderflow.Notifications/**` | `ghcr.io/.../orderflow-notifications-worker` |
+| `gateway-api-workflow.yml` | `Orderflow.API.Gateway/**` | `ghcr.io/.../orderflow-api-gateway` |
+| `frontend-workflow.yml` | `Orderflow.Web/**` | `ghcr.io/.../orderflow-web` |
+
+### Pipeline Stages
+
+```
+Push to main/develop
+        │
+        ▼
+┌───────────────┐
+│  Build & Test │  ← Restores, builds, runs NUnit tests, uploads coverage
+└───────┬───────┘
+        │ (on success)
+        ▼
+┌───────────────┐
+│ Docker Build  │  ← Multi-stage build, layer cache via GitHub Actions
+│   & Push      │  ← Pushes to ghcr.io (skipped on PRs)
+└───────────────┘
+```
+
+### Docker Image Tags
+
+| Trigger | Tag |
+|---------|-----|
+| Push to `main` | `latest` + commit SHA |
+| Push to `develop` | `develop` + commit SHA |
+| Pull Request | Build only (no push) |
 
 ---
 
@@ -683,26 +663,41 @@ GET /ready        # Readiness probe
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop)
-- [Node.js 18+](https://nodejs.org/) (for the frontend)
+- [Node.js 22+](https://nodejs.org/) (for the frontend)
 
-### Option 1: With .NET Aspire (Recommended)
+### Option 1: Docker Compose (Full Stack)
 
 ```bash
-# Clone the repository
+cp .env.example .env
+# Edit .env with your secrets
+
+docker-compose up -d
+```
+
+| Service | URL |
+|---------|-----|
+| API Gateway | http://localhost:5000 |
+| Frontend Dashboard | http://localhost:5173 |
+| RabbitMQ Management | http://localhost:15672 |
+| MailDev (emails) | http://localhost:1080 |
+| PostgreSQL | localhost:5432 |
+
+### Option 2: .NET Aspire (Recommended for Development)
+
+```bash
 git clone <repository-url>
 cd Orderflow_Project_2025
 
-# Run with Aspire
 dotnet run --project Orderflow.AppHost
 ```
 
 **Aspire Dashboard**: https://localhost:17225
 
-### Option 2: Manual Execution
+### Option 3: Manual Execution
 
 ```bash
 # 1. Start infrastructure
-docker-compose up -d
+docker-compose up -d postgres redis rabbitmq maildev
 
 # 2. Run each service (in separate terminals)
 dotnet run --project Orderflow.Identity
@@ -717,16 +712,6 @@ npm install
 npm run dev
 ```
 
-### Access URLs
-
-| Service | URL |
-|---------|-----|
-| API Gateway | http://localhost:5000 |
-| Frontend | http://localhost:5173 |
-| Aspire Dashboard | https://localhost:17225 |
-| MailDev (emails) | http://localhost:1080 |
-| RabbitMQ Management | http://localhost:15672 |
-
 ### API Documentation (Scalar)
 
 | Service | URL |
@@ -740,33 +725,71 @@ npm run dev
 
 ## Testing
 
-### Unit Tests
+### Test Projects
+
+| Project | Service | Strategy | Coverage |
+|---------|---------|----------|----------|
+| `Orderflow.Api.Identity.Test` | Identity | Moq + MockQueryable | AuthService, UserService, RoleService |
+| `Orderflow.Api.Catalog.Test` | Catalog | InMemory EF Core | CategoryService, ProductService, StockService |
+| `Orderflow.Api.Orders.Test` | Orders | InMemory EF + Moq HttpClient + Moq MassTransit | OrderService (CRUD, state machine, events) |
+
+### Testing Stack
+
+| Component | Technology | Version |
+|-----------|------------|---------|
+| Framework | NUnit | 4.2.2 |
+| Mocking | Moq | 4.20.72 |
+| LINQ Mocking | MockQueryable | 10.0.1 |
+| InMemory DB | EF Core InMemory | 10.0.0 |
+| Code Coverage | coverlet.collector | 6.0.2 |
+
+### Run Tests
 
 ```bash
 # Run all tests
 dotnet test
 
-# With code coverage
+# With code coverage report
 dotnet test --collect:"XPlat Code Coverage"
 
 # Specific project
 dotnet test Orderflow.Api.Identity.Test
+dotnet test Orderflow.Api.Catalog.Test
+dotnet test Orderflow.Api.Orders.Test
+
+# Verbose output
+dotnet test --verbosity normal
 ```
 
-### Test Projects
+### Mock Patterns Used
 
-| Project | Coverage |
-|---------|----------|
-| `Orderflow.Api.Identity.Test` | AuthService, UserService, RoleService |
-| `TestOrderflow.Console` | Integration tests |
+**Identity tests** use `Moq` to mock ASP.NET Core Identity infrastructure (UserManager, SignInManager) and MassTransit's `IPublishEndpoint`:
 
-### Testing Stack
+```csharp
+var userStoreMock = new Mock<IUserStore<IdentityUser>>();
+_userManagerMock = new Mock<UserManager<IdentityUser>>(userStoreMock.Object, ...);
+_publishEndpointMock = new Mock<IPublishEndpoint>();
+```
 
-| Component | Technology |
-|-----------|------------|
-| Framework | NUnit 4.2.2 |
-| Mocking | Moq 4.20.72 |
-| LINQ Mocking | MockQueryable 10.0.1 |
+**Catalog tests** use EF Core InMemory database—no mocks needed, services are tested against a real in-memory store:
+
+```csharp
+var options = new DbContextOptionsBuilder<CatalogDbContext>()
+    .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+    .Options;
+_db = new CatalogDbContext(options);
+_sut = new CategoryService(_db);
+```
+
+**Orders tests** combine InMemory EF with `Moq` for the HTTP client (catalog calls) and MassTransit:
+
+```csharp
+var handlerMock = new Mock<HttpMessageHandler>();
+handlerMock.Protected()
+    .SetupSequence<Task<HttpResponseMessage>>("SendAsync", ...)
+    .ReturnsAsync(/* product response */)
+    .ReturnsAsync(/* stock reserve response */);
+```
 
 ---
 
@@ -780,7 +803,7 @@ dotnet test Orderflow.Api.Identity.Test
 | Web Framework | ASP.NET Core | 10.0 |
 | ORM | Entity Framework Core | 10.0 |
 | Database | PostgreSQL | 16 |
-| Message Broker | RabbitMQ | Latest |
+| Message Broker | RabbitMQ | 3 |
 | Messaging | MassTransit | 8.4.0 |
 | Cache | Redis | 7 |
 | API Gateway | YARP | 2.3.0 |
@@ -792,14 +815,14 @@ dotnet test Orderflow.Api.Identity.Test
 | Observability | OpenTelemetry | 1.14.0 |
 | Orchestration | .NET Aspire | 13.0.0 |
 
-### JWT Configuration
+### DevOps
 
-```bash
-Jwt__Secret=<secret-key-minimum-32-characters>
-Jwt__Issuer=Orderflow.Identity
-Jwt__Audience=Orderflow.Api
-Jwt__ExpiryInMinutes=60
-```
+| Component | Technology |
+|-----------|------------|
+| Containerization | Docker + Docker Compose |
+| CI/CD | GitHub Actions |
+| Registry | GitHub Container Registry (ghcr.io) |
+| Orchestration (dev) | .NET Aspire |
 
 ### Development Credentials
 
@@ -813,21 +836,33 @@ Jwt__ExpiryInMinutes=60
 
 ## Project Status
 
-### Backend - Completed
+### Backend
 
-- [x] Identity Microservice (JWT Authentication, Roles, User CRUD)
-- [x] Catalog Microservice (Products, Categories, Stock)
-- [x] Orders Microservice (Orders, States, Cancellation)
-- [x] Notifications Worker (RabbitMQ, Emails)
-- [x] API Gateway (YARP, Rate Limiting, JWT)
-- [x] RabbitMQ/MassTransit Integration
-- [x] PostgreSQL with migrations
-- [x] OpenTelemetry
-- [x] Unit tests
+- [x] Identity Microservice (JWT, Google OAuth, Roles, User CRUD)
+- [x] Catalog Microservice (Products, Categories, Stock with reservation)
+- [x] Orders Microservice (Lifecycle, State Machine, Cancellation)
+- [x] Notifications Worker (RabbitMQ consumers, Emails)
+- [x] API Gateway (YARP, Rate Limiting, Centralized JWT)
+- [x] RabbitMQ / MassTransit integration
+- [x] PostgreSQL with migrations (per-service databases)
+- [x] OpenTelemetry (traces, metrics, logs)
+- [x] Unit tests (Identity, Catalog, Orders)
 
-### Frontend - In Development
+### Infrastructure & DevOps
 
-The frontend is in active development. It connects to the API Gateway to consume the backend services.
+- [x] Dockerfiles for all services (.NET 10 multi-stage)
+- [x] docker-compose.yaml (full stack)
+- [x] .env.example (documented, no secrets committed)
+- [x] GitHub Actions CI/CD pipelines (per service)
+- [x] Docker image publishing to ghcr.io
+
+### Frontend
+
+- [x] React 19 SPA with TypeScript
+- [x] TanStack Query state management
+- [x] JWT authentication flow
+- [x] API Gateway integration
+- [x] Dockerfile (nginx production build)
 
 ---
 

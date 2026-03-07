@@ -1,26 +1,36 @@
 services:
-  db:
+
+  # ============================================================
+  # INFRASTRUCTURE
+  # ============================================================
+
+  postgres:
     image: postgres:16
-    container_name: pg16
+    container_name: orderflow-postgres
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
-      POSTGRES_USER: usuario
-      POSTGRES_PASSWORD: contrasenya
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: identitydb
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U usuario -d identitydb"]  
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d identitydb"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - orderflow-net
 
   redis:
-    image: redis:7
-    container_name: redis7
+    image: redis:7-alpine
+    container_name: orderflow-redis
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     command: ["redis-server", "--appendonly", "yes"]
@@ -29,10 +39,196 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - orderflow-net
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: orderflow-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - orderflow-net
+
+  maildev:
+    image: maildev/maildev:latest
+    container_name: orderflow-maildev
+    restart: unless-stopped
+    ports:
+      - "${MAILDEV_WEB_PORT:-1080}:1080"
+      - "${MAILDEV_SMTP_PORT:-1025}:1025"
+    networks:
+      - orderflow-net
+
+  # ============================================================
+  # MICROSERVICES
+  # ============================================================
+
+  identity:
+    build:
+      context: .
+      dockerfile: Orderflow.Identity/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Release
+    image: orderflow-identity:latest
+    container_name: orderflow-identity
+    restart: unless-stopped
+    ports:
+      - "${IDENTITY_PORT:-5001}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__identitydb: "Host=postgres;Port=5432;Database=identitydb;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__messaging: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      Jwt__Secret: ${JWT_SECRET}
+      Jwt__Issuer: Orderflow.Identity
+      Jwt__Audience: Orderflow.Client
+      Jwt__ExpiryInMinutes: ${JWT_EXPIRY_MINUTES:-60}
+      Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      Frontend__Url: ${FRONTEND_URL:-http://localhost:5173}
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - orderflow-net
+
+  catalog:
+    build:
+      context: .
+      dockerfile: Orderflow.Catalog/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Release
+    image: orderflow-catalog:latest
+    container_name: orderflow-catalog
+    restart: unless-stopped
+    ports:
+      - "${CATALOG_PORT:-5002}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__catalogdb: "Host=postgres;Port=5432;Database=catalogdb;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - orderflow-net
+
+  orders:
+    build:
+      context: .
+      dockerfile: Orderflow.Orders/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Release
+    image: orderflow-orders:latest
+    container_name: orderflow-orders
+    restart: unless-stopped
+    ports:
+      - "${ORDERS_PORT:-5003}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__ordersdb: "Host=postgres;Port=5432;Database=ordersdb;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__messaging: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      services__orderflow-catalog__http__0: "http://catalog:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      catalog:
+        condition: service_started
+    networks:
+      - orderflow-net
+
+  notifications:
+    build:
+      context: .
+      dockerfile: Orderflow.Notifications/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Release
+    image: orderflow-notifications:latest
+    container_name: orderflow-notifications
+    restart: unless-stopped
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__messaging: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      Email__SmtpHost: maildev
+      Email__SmtpPort: 1025
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - orderflow-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Orderflow.API.Gateway/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Release
+    image: orderflow-gateway:latest
+    container_name: orderflow-gateway
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-5000}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__cache: "redis:6379"
+      Jwt__Secret: ${JWT_SECRET}
+      Jwt__Issuer: Orderflow.Identity
+      Jwt__Audience: Orderflow.Client
+      ReverseProxy__Clusters__identity-cluster__Destinations__identity-service__Address: "http://identity:8080"
+      ReverseProxy__Clusters__catalog-cluster__Destinations__catalog-service__Address: "http://catalog:8080"
+      ReverseProxy__Clusters__orders-cluster__Destinations__orders-service__Address: "http://orders:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      identity:
+        condition: service_started
+      catalog:
+        condition: service_started
+      orders:
+        condition: service_started
+    networks:
+      - orderflow-net
+
+  # ============================================================
+  # FRONTEND (optional - uncomment to include)
+  # ============================================================
+
+  # web:
+  #   build:
+  #     context: ./Orderflow.Web
+  #     dockerfile: Dockerfile
+  #     args:
+  #       VITE_API_GATEWAY_URL: http://localhost:${GATEWAY_PORT:-5000}
+  #   image: orderflow-web:latest
+  #   container_name: orderflow-web
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${WEB_PORT:-5173}:80"
+  #   depends_on:
+  #     - gateway
+  #   networks:
+  #     - orderflow-net
 
 volumes:
   pgdata: {}
   redisdata: {}
+  rabbitmqdata: {}
+
+networks:
+  orderflow-net:
+    driver: bridge
