@@ -59,4 +59,19 @@ public record UserDetailResponse
     /// User roles
     /// </summary>
     public required IEnumerable<string> Roles { get; init; }
+
+    /// <summary>
+    /// First name (optional)
+    /// </summary>
+    public string? FirstName { get; init; }
+
+    /// <summary>
+    /// Last name (optional)
+    /// </summary>
+    public string? LastName { get; init; }
+
+    /// <summary>
+    /// Profile picture URL (e.g. from Google OAuth)
+    /// </summary>
+    public string? ProfilePictureUrl { get; init; }
 }
